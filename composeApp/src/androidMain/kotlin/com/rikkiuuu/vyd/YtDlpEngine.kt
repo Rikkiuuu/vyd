@@ -1,0 +1,130 @@
+package com.rikkiuuu.vyd
+
+import android.content.Context
+import com.rikkiuuu.vyd.engine.DownloadEngine
+import com.rikkiuuu.vyd.engine.EngineResult
+import com.rikkiuuu.vyd.model.AudioFormat
+import com.rikkiuuu.vyd.model.DownloadRequest
+import com.rikkiuuu.vyd.model.EngineStatus
+import com.rikkiuuu.vyd.model.MediaKind
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The only file that touches the youtubedl-android library (yt-dlp + ffmpeg bundled for Android).
+ * If a newer library version changes a signature, fix it here and nowhere else.
+ */
+class YtDlpEngine(private val context: Context) : DownloadEngine {
+
+    private val _status = MutableStateFlow(EngineStatus.Preparing)
+    override val status: StateFlow<EngineStatus> = _status.asStateFlow()
+
+    override val saveHint: String = "Videos go to Movies/Vyd and audio goes to Music/Vyd."
+
+    private val initLock = Mutex()
+    private var ready = false
+
+    override suspend fun prepare() {
+        withContext(Dispatchers.IO) {
+            initLock.withLock {
+                if (!ready) {
+                    try {
+                        YoutubeDL.getInstance().init(context)
+                        FFmpeg.getInstance().init(context)
+                        ready = true
+                    } catch (e: Exception) {
+                        _status.value = EngineStatus.Broken
+                    }
+                }
+            }
+        }
+        // Auto-update: fetch the newest yt-dlp every time the app opens.
+        if (ready) update()
+    }
+
+    override suspend fun update() {
+        if (!ready) return
+        withContext(Dispatchers.IO) {
+            _status.value = EngineStatus.Updating
+            _status.value = try {
+                val result = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+                if (result == YoutubeDL.UpdateStatus.DONE) EngineStatus.Updated else EngineStatus.UpToDate
+            } catch (e: Exception) {
+                EngineStatus.UpdateFailed
+            }
+        }
+    }
+
+    override suspend fun download(
+        id: String,
+        request: DownloadRequest,
+        onProgress: (Float, Long?) -> Unit,
+    ): EngineResult = withContext(Dispatchers.IO) {
+        if (!ready) return@withContext EngineResult.Failure("the downloader is not ready")
+        val dir = File(context.cacheDir, "dl/$id")
+        try {
+            dir.deleteRecursively()
+            dir.mkdirs()
+
+            val yt = YoutubeDLRequest(request.url)
+            yt.addOption("--no-playlist")
+            yt.addOption("--no-mtime")
+            yt.addOption("-o", "${dir.absolutePath}/%(title).100B.%(ext)s")
+            when (request.kind) {
+                MediaKind.Video -> {
+                    val h = request.quality.maxHeight
+                    val cap = if (h != null) "[height<=$h]" else ""
+                    yt.addOption("-f", "bv*$cap[ext=mp4]+ba[ext=m4a]/b$cap[ext=mp4]/bv*$cap+ba/b$cap/b")
+                    yt.addOption("--merge-output-format", "mp4")
+                }
+                MediaKind.Audio -> {
+                    yt.addOption("-f", "bestaudio/best")
+                    yt.addOption("-x")
+                    yt.addOption("--audio-format", audioArg(request.audioFormat))
+                    yt.addOption("--audio-quality", "0")
+                }
+            }
+
+            YoutubeDL.getInstance().execute(yt, id) { progress, eta, _ ->
+                onProgress((progress / 100f).coerceIn(0f, 1f), eta.takeIf { it >= 0 })
+            }
+
+            val produced = dir.listFiles()
+                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
+                ?.maxByOrNull { it.length() }
+                ?: return@withContext EngineResult.Failure("no file was produced")
+
+            EngineResult.Success(MediaSaver.save(context, produced, request.kind))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            EngineResult.Failure(e.message ?: e.toString())
+        } finally {
+            // Also removes partial files after a cancel or failure.
+            dir.deleteRecursively()
+        }
+    }
+
+    override fun cancel(id: String) {
+        try {
+            YoutubeDL.getInstance().destroyProcessById(id)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun audioArg(format: AudioFormat) = when (format) {
+        AudioFormat.Mp3 -> "mp3"
+        AudioFormat.M4a -> "m4a"
+        AudioFormat.Opus -> "opus"
+    }
+}

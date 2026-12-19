@@ -1,0 +1,27 @@
+# Versions chosen to work together (AGP 8.13 + Kotlin 2.2.20 + Compose Multiplatform 1.9).
+# Newer ones exist: bump them one at a time after the first successful build.
+[versions]
+agp = "8.13.2"
+kotlin = "2.2.20"
+composeMultiplatform = "1.9.3"
+# Material 3 Expressive needs the alpha of material3 (see Compose Multiplatform 1.9 notes).
+composeMaterial3 = "1.9.0-alpha04"
+composeIcons = "1.7.3"
+androidxActivity = "1.10.1"
+coroutines = "1.10.2"
+youtubedlAndroid = "0.17.4"
+
+[libraries]
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+compose-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "composeIcons" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+youtubedl-library = { module = "io.github.junkfood02.youtubedl-android:library", version.ref = "youtubedlAndroid" }
+youtubedl-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedlAndroid" }
+
+[plugins]
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
