@@ -8,9 +8,12 @@ import com.rikkiuuu.vyd.engine.SAVE_FAILED_MARKER
 import com.rikkiuuu.vyd.model.MediaKind
 import java.io.File
 
+/** [location] is for people to read, [uri] is what the player opens. */
+data class SavedFile(val location: String, val uri: String)
+
 /** Copies a finished file into Movies/Vyd or Music/Vyd. No storage permission needed on Android 10+. */
 object MediaSaver {
-    fun save(context: Context, file: File, kind: MediaKind): String {
+    fun save(context: Context, file: File, kind: MediaKind): SavedFile {
         try {
             val isAudio = kind == MediaKind.Audio
             val collection = if (isAudio) {
@@ -35,7 +38,7 @@ object MediaSaver {
                 resolver.delete(uri, null, null)
                 throw e
             }
-            return "$folder/${file.name}"
+            return SavedFile("$folder/${file.name}", uri.toString())
         } catch (e: Exception) {
             throw java.io.IOException("$SAVE_FAILED_MARKER: ${e.message}", e)
         }

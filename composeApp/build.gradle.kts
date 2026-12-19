@@ -18,6 +18,7 @@ kotlin {
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
+            implementation(compose.animation)
             implementation(compose.ui)
             implementation(libs.compose.material3)
             implementation(libs.compose.icons.core)
@@ -29,6 +30,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.androidx.media3.exoplayer)
+            implementation(libs.androidx.media3.ui)
+            implementation(libs.androidx.media3.transformer)
             implementation(libs.youtubedl.library)
             implementation(libs.youtubedl.ffmpeg)
         }
@@ -57,13 +61,15 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
 
-    // One smaller APK per CPU type, plus a universal one.
+    // yt-dlp's Python and ffmpeg are native code for each CPU type, which is most of the app's size.
+    // So build one APK per CPU type and no universal one. Nearly every phone from the last few
+    // years is arm64-v8a. armeabi-v7a is for old 32-bit phones, x86_64 for emulators.
     splits {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
         }
     }
 

@@ -2,15 +2,21 @@ package com.rikkiuuu.vyd.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,25 +26,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rikkiuuu.vyd.model.DownloadItem
@@ -46,6 +57,48 @@ import com.rikkiuuu.vyd.model.DownloadStatus
 import com.rikkiuuu.vyd.model.MediaKind
 import kotlin.math.PI
 import kotlin.math.sin
+
+/** Large title that shrinks into a small bar as the list scrolls. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VydTopBar(title: String, scrollBehavior: TopAppBarScrollBehavior) {
+    val scheme = MaterialTheme.colorScheme
+    LargeTopAppBar(
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        scrollBehavior = scrollBehavior,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = scheme.background,
+            scrolledContainerColor = scheme.surfaceContainer,
+        ),
+    )
+}
+
+/** A button whose corners tighten while pressed, with a spring. */
+@Composable
+fun MorphButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    restCorner: Dp = 32.dp,
+    pressedCorner: Dp = 14.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) pressedCorner else restCorner,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+        label = "corner",
+    )
+    Button(
+        onClick = onClick,
+        modifier = modifier.springPress(source),
+        enabled = enabled,
+        shape = RoundedCornerShape(corner),
+        interactionSource = source,
+        content = content,
+    )
+}
 
 /** Buttons joined in a row. The chosen one becomes a full pill, the rest get tighter corners. */
 @Composable
@@ -58,6 +111,7 @@ fun ConnectedToggleGroup(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEachIndexed { i, label ->
             val isSelected = i == selectedIndex
+            val source = remember { MutableInteractionSource() }
             val shape = when {
                 isSelected -> RoundedCornerShape(28.dp)
                 i == 0 -> RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp)
@@ -67,13 +121,14 @@ fun ConnectedToggleGroup(
             val buttonModifier = Modifier
                 .weight(1f)
                 .height(56.dp)
+                .springPress(source, pressedScale = 0.96f, hoverScale = 1.02f)
                 .semantics { this.selected = isSelected }
             if (isSelected) {
-                Button(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier) {
+                Button(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier, interactionSource = source) {
                     Text(label, fontWeight = FontWeight.Bold)
                 }
             } else {
-                FilledTonalButton(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier) {
+                FilledTonalButton(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier, interactionSource = source) {
                     Text(label)
                 }
             }
@@ -87,7 +142,7 @@ fun WavyProgress(progress: Float?, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.outlineVariant
     val transition = rememberInfiniteTransition(label = "wave")
-    val phase by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
@@ -105,28 +160,30 @@ fun WavyProgress(progress: Float?, modifier: Modifier = Modifier) {
             drawLine(track, Offset(trackStart, centerY), Offset(size.width, centerY), stroke, StrokeCap.Round)
         }
         if (end > 0f) {
+            val p = phase.value
             val path = Path()
             var x = 0f
-            path.moveTo(0f, centerY + amplitude * sin(-phase))
+            path.moveTo(0f, centerY + amplitude * sin(-p))
             while (x < end) {
-                x += 2f
-                path.lineTo(minOf(x, end), centerY + amplitude * sin(2f * PI.toFloat() * minOf(x, end) / wavelength - phase))
+                x = minOf(x + 2f, end)
+                path.lineTo(x, centerY + amplitude * sin(2f * PI.toFloat() * x / wavelength - p))
             }
             drawPath(path, if (wavy) color.copy(alpha = 0.6f) else color, style = Stroke(stroke, cap = StrokeCap.Round))
         }
     }
 }
 
+/** Square for video, circle for audio. Shows the format. */
 @Composable
-private fun KindBadge(item: DownloadItem, onContainer: Color) {
+fun KindBadge(item: DownloadItem, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val isAudio = item.request.kind == MediaKind.Audio
     val label = if (isAudio) item.request.audioFormat.label.uppercase() else "MP4"
     Surface(
-        modifier = Modifier.size(56.dp),
+        modifier = modifier.size(56.dp),
         shape = if (isAudio) CircleShape else RoundedCornerShape(20.dp),
         color = if (isAudio) scheme.tertiaryContainer else scheme.primaryContainer,
-        contentColor = if (isAudio) scheme.onTertiaryContainer else onContainer,
+        contentColor = if (isAudio) scheme.onTertiaryContainer else scheme.onPrimaryContainer,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -140,6 +197,7 @@ private fun etaText(seconds: Long?): String = when {
     else -> "Downloading, about ${(seconds + 30) / 60} minutes left"
 }
 
+/** Card for a download that is running, failed or cancelled. Finished ones live in the carousel. */
 @Composable
 fun DownloadCard(
     item: DownloadItem,
@@ -162,7 +220,7 @@ fun DownloadCard(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!failed) KindBadge(item, scheme.onPrimaryContainer)
+            if (!failed) KindBadge(item)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (status) {
                     is DownloadStatus.Running -> {
@@ -201,7 +259,7 @@ fun DownloadCard(
                     }
                 is DownloadStatus.Failed ->
                     Column(horizontalAlignment = Alignment.End) {
-                        Button(onClick = onRetry) { Text("Try again") }
+                        MorphButton(onClick = onRetry, restCorner = 24.dp, pressedCorner = 10.dp) { Text("Try again") }
                         TextButton(onClick = onRemove) { Text("Remove") }
                     }
                 else ->

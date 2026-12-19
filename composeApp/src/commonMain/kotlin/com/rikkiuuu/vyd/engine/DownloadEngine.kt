@@ -5,7 +5,11 @@ import com.rikkiuuu.vyd.model.EngineStatus
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface EngineResult {
-    data class Success(val location: String) : EngineResult
+    /**
+     * location: readable path such as Movies/Vyd/name.mp4. source: what the player opens.
+     * thumbnail: path of a JPEG in app storage, or null.
+     */
+    data class Success(val location: String, val source: String, val thumbnail: String?) : EngineResult
 
     /** rawMessage is the technical error text; ErrorMessages turns it into plain language. */
     data class Failure(val rawMessage: String) : EngineResult

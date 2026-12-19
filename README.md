@@ -63,11 +63,4 @@ Not sure which file to pick? Use the one called `universal`. The others are smal
 
 # License
 
-Not decided yet.
-
-
-<div align="center">
-
-Made by [rikkiuuu](https://github.com/rikkiuuu)
-
-</div>
+Vyd is released under the [MIT License](LICENSE).

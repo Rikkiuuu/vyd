@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import com.rikkiuuu.vyd.platform.LocalVydPlatform
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -12,7 +14,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val controller = (application as VydApplication).controller
         if (savedInstanceState == null) handleShare(intent)
-        setContent { VydRoot(controller) }
+        val platform = AndroidPlatform(applicationContext)
+        setContent {
+            CompositionLocalProvider(LocalVydPlatform provides platform) { VydRoot(controller) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

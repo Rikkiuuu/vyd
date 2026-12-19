@@ -78,6 +78,9 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
 
             val yt = YoutubeDLRequest(request.url)
             yt.addOption("--no-playlist")
+            // A JPEG next to the media file, used for the card and the player cover.
+            yt.addOption("--write-thumbnail")
+            yt.addOption("--convert-thumbnails", "jpg")
             yt.addOption("--no-mtime")
             yt.addOption("-o", "${dir.absolutePath}/%(title).100B.%(ext)s")
             when (request.kind) {
@@ -99,12 +102,21 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
                 onProgress((progress / 100f).coerceIn(0f, 1f), eta.takeIf { it >= 0 })
             }
 
-            val produced = dir.listFiles()
-                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
-                ?.maxByOrNull { it.length() }
+            val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+            val produced = files
+                .filter { it.extension.lowercase() !in nonMedia }
+                .maxByOrNull { it.length() }
                 ?: return@withContext EngineResult.Failure("no file was produced")
+            val saved = MediaSaver.save(context, produced, request.kind)
 
-            EngineResult.Success(MediaSaver.save(context, produced, request.kind))
+            // Keep the thumbnail in app storage so the app can show it later.
+            val thumbnail = files.firstOrNull { it.extension.lowercase() in imageExtensions }?.let { image ->
+                val target = File(context.filesDir, "thumbs/${id}_${System.currentTimeMillis()}.jpg")
+                target.parentFile?.mkdirs()
+                runCatching { image.copyTo(target, overwrite = true) }.getOrNull()?.absolutePath
+            }
+
+            EngineResult.Success(saved.location, saved.uri, thumbnail)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -121,6 +133,9 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
         } catch (_: Exception) {
         }
     }
+
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
+    private val nonMedia = imageExtensions + setOf("part", "ytdl", "temp", "json", "vtt", "srt")
 
     private fun audioArg(format: AudioFormat) = when (format) {
         AudioFormat.Mp3 -> "mp3"

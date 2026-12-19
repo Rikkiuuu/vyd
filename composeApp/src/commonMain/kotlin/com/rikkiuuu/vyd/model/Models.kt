@@ -37,7 +37,7 @@ sealed interface DownloadStatus {
     /** progress is null while the size is not known yet. */
     data class Running(val progress: Float?, val etaSeconds: Long?) : DownloadStatus
     data object Updating : DownloadStatus
-    data class Finished(val location: String) : DownloadStatus
+    data class Finished(val location: String, val source: String, val thumbnail: String?) : DownloadStatus
     data class Failed(val error: FriendlyError) : DownloadStatus
     data object Cancelled : DownloadStatus
 }

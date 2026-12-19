@@ -2,6 +2,7 @@ package com.rikkiuuu.vyd.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -9,13 +10,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rikkiuuu.vyd.model.EngineStatus
@@ -23,62 +27,59 @@ import com.rikkiuuu.vyd.model.ThemeMode
 import com.rikkiuuu.vyd.state.VydController
 import com.rikkiuuu.vyd.state.VydState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(state: VydState, controller: VydController, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(
-            "Settings",
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 8.dp, top = 8.dp),
-        )
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-        SettingsCard("Theme") {
-            ConnectedToggleGroup(
-                options = ThemeMode.entries.map { it.label },
-                selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
-                onSelect = { controller.setThemeMode(ThemeMode.entries[it]) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    Column(modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        VydTopBar("Settings", scrollBehavior)
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SettingsCard("Theme", Modifier.cascade(0)) {
+                ConnectedToggleGroup(
+                    options = ThemeMode.entries.map { it.label },
+                    selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
+                    onSelect = { controller.setThemeMode(ThemeMode.entries[it]) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
-        SettingsCard("Downloader") {
-            Text(engineText(state.engine), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Vyd checks for a newer downloader every time it opens, and again if a website stops working.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-            FilledTonalButton(
-                onClick = controller::checkForUpdates,
-                enabled = state.engine != EngineStatus.Updating && state.engine != EngineStatus.Preparing,
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-                Text("  Check for updates")
+            SettingsCard("Downloader", Modifier.cascade(1)) {
+                Text(engineText(state.engine), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Vyd checks for a newer downloader every time it opens, and again if a website stops working. You can also pull down on the Download screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                FilledTonalButton(
+                    onClick = controller::checkForUpdates,
+                    enabled = state.engine != EngineStatus.Updating && state.engine != EngineStatus.Preparing,
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Text("  Check for updates")
+                }
+            }
+
+            SettingsCard("Saved files", Modifier.cascade(2)) {
+                Text(controller.saveHint, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            SettingsCard("About", Modifier.cascade(3)) {
+                Text("Vyd ${controller.appVersion}", style = MaterialTheme.typography.bodyMedium)
+                Text("Open source under the MIT license.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
-
-        SettingsCard("Saved files") {
-            Text(controller.saveHint, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        Text(
-            "Vyd ${controller.appVersion}",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp),
-        )
     }
 }
 
 @Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+private fun SettingsCard(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {

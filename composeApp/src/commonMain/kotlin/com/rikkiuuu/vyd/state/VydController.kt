@@ -14,6 +14,7 @@ import com.rikkiuuu.vyd.model.EngineStatus
 import com.rikkiuuu.vyd.model.MediaKind
 import com.rikkiuuu.vyd.model.ThemeMode
 import com.rikkiuuu.vyd.model.VideoQuality
+import com.rikkiuuu.vyd.platform.TrimResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,6 +116,20 @@ class VydController(
 
     fun remove(id: String) = _state.update { s -> s.copy(items = s.items.filterNot { it.id == id }) }
 
+    /** Used by pull-to-refresh: checks for a newer yt-dlp and waits for the result. */
+    suspend fun refreshEngine() = engine.update()
+
+    /** A trimmed copy made in the player shows up as its own finished item. */
+    fun addClip(parent: DownloadItem, clip: TrimResult) {
+        val thumbnail = (parent.status as? DownloadStatus.Finished)?.thumbnail
+        val id = "d${++counter}"
+        val item = DownloadItem(
+            id, parent.request, "${parent.title} (clip)",
+            DownloadStatus.Finished(clip.location, clip.source, thumbnail),
+        )
+        _state.update { it.copy(items = listOf(item) + it.items) }
+    }
+
     fun checkForUpdates() {
         scope.launch { engine.update() }
     }
@@ -139,7 +154,7 @@ class VydController(
             is EngineResult.Success -> {
                 // The saved file name is the video title.
                 val title = result.location.substringAfterLast('/').substringBeforeLast('.')
-                mutate(id) { it.copy(title = title.ifBlank { it.title }, status = DownloadStatus.Finished(result.location)) }
+                mutate(id) { it.copy(title = title.ifBlank { it.title }, status = DownloadStatus.Finished(result.location, result.source, result.thumbnail)) }
             }
             is EngineResult.Failure -> {
                 val kind = ErrorMessages.classify(result.rawMessage)

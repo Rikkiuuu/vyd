@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from docs/logo/vyd-logo.svg: letters from Inter ExtraBold and Crimson Text SemiBold Italic (SIL OFL). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="25.00" android:translateY="60.47" android:scaleX="0.15130" android:scaleY="0.15130">
+        <group android:translateX="-5.05" android:scaleX="0.10742" android:scaleY="-0.10742">
+            <path android:pathData="M559 0H1031L1529 1490H1137L938 839C888 669 843 488 797 289C749 487 702 670 651 839L444 1490H47Z" android:fillColor="#000000" />
+        </group>
+        <group android:translateX="255.52" android:scaleX="0.10742" android:scaleY="-0.10742">
+            <path android:pathData="M520 -16C690 -16 790 80 834 181H846V0H1190V1490H842V926H834C792 1027 696 1132 517 1132C282 1132 72 950 72 558C72 179 271 -16 520 -16ZM639 256C504 256 431 376 431 558C431 740 504 859 639 859C772 859 850 743 850 558C850 375 771 256 639 256Z" android:fillColor="#000000" />
+        </group>
+        <group android:translateX="123.77" android:scaleX="0.32957" android:scaleY="-0.32957">
+            <path android:pathData="M34 -226Q8 -226 -9 -213.5Q-26 -201 -26 -178Q-26 -151 -6 -134Q27 -146 66 -146Q145 -146 196 -76Q218 -47 218 35Q218 69 215 111.5Q212 154 206.5 196Q201 238 193 273.5Q185 309 176 330.5Q167 352 156 352Q142 352 123.5 334.5Q105 317 96 305Q83 313 78 328Q96 354 120.5 380.5Q145 407 169.5 424.5Q194 442 213 442Q234 442 249 418Q264 394 275 352.5Q286 311 294 260Q304 196 308 143Q312 90 312 47Q326 64 343.5 92Q361 120 377 153Q393 186 403.5 219Q414 252 414 279Q414 338 383 390Q386 412 402.5 427Q419 442 440 442Q465 442 477.5 420.5Q490 399 490 375Q490 325 475.5 268Q461 211 434.5 154.5Q408 98 373 48Q321 -25 261 -87.5Q201 -150 142.5 -188Q84 -226 34 -226Z" android:fillColor="#000000" />
+        </group>
+    </group>
+</vector>
