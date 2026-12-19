@@ -31,7 +31,7 @@ data class DownloadRequest(
     val quality: VideoQuality,
 )
 
-data class FriendlyError(val title: String, val body: String)
+data class FriendlyError(val title: String, val body: String, val details: String? = null)
 
 sealed interface DownloadStatus {
     /** progress is null while the size is not known yet. */

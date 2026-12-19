@@ -3,6 +3,7 @@ package com.rikkiuuu.vyd
 import android.content.Context
 import com.rikkiuuu.vyd.engine.DownloadEngine
 import com.rikkiuuu.vyd.engine.EngineResult
+import com.rikkiuuu.vyd.engine.normalizeUrl
 import com.rikkiuuu.vyd.model.AudioFormat
 import com.rikkiuuu.vyd.model.DownloadRequest
 import com.rikkiuuu.vyd.model.EngineStatus
@@ -31,6 +32,7 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
 
     override val saveHint: String = "Videos go to Movies/Vyd and audio goes to Music/Vyd."
 
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val initLock = Mutex()
     private var ready = false
 
@@ -72,34 +74,26 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
     ): EngineResult = withContext(Dispatchers.IO) {
         if (!ready) return@withContext EngineResult.Failure("the downloader is not ready")
         val dir = File(context.cacheDir, "dl/$id")
+        cancelled.remove(id)
         try {
+            val url = normalizeUrl(request.url)
             dir.deleteRecursively()
             dir.mkdirs()
-
-            val yt = YoutubeDLRequest(request.url)
-            yt.addOption("--no-playlist")
-            // A JPEG next to the media file, used for the card and the player cover.
-            yt.addOption("--write-thumbnail")
-            yt.addOption("--convert-thumbnails", "jpg")
-            yt.addOption("--no-mtime")
-            yt.addOption("-o", "${dir.absolutePath}/%(title).100B.%(ext)s")
-            when (request.kind) {
-                MediaKind.Video -> {
-                    val h = request.quality.maxHeight
-                    val cap = if (h != null) "[height<=$h]" else ""
-                    yt.addOption("-f", "bv*$cap[ext=mp4]+ba[ext=m4a]/b$cap[ext=mp4]/bv*$cap+ba/b$cap/b")
-                    yt.addOption("--merge-output-format", "mp4")
+            try {
+                run(id, url, request, dir, simple = false, onProgress)
+            } catch (first: CancellationException) {
+                throw first
+            } catch (first: Exception) {
+                if (id in cancelled) throw first
+                // Second chance with the plainest options: no thumbnail, any format that works.
+                dir.deleteRecursively()
+                dir.mkdirs()
+                try {
+                    run(id, url, request, dir, simple = true, onProgress)
+                } catch (second: Exception) {
+                    if (second is CancellationException) throw second
+                    throw first
                 }
-                MediaKind.Audio -> {
-                    yt.addOption("-f", "bestaudio/best")
-                    yt.addOption("-x")
-                    yt.addOption("--audio-format", audioArg(request.audioFormat))
-                    yt.addOption("--audio-quality", "0")
-                }
-            }
-
-            YoutubeDL.getInstance().execute(yt, id) { progress, eta, _ ->
-                onProgress((progress / 100f).coerceIn(0f, 1f), eta.takeIf { it >= 0 })
             }
 
             val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
@@ -127,7 +121,46 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
         }
     }
 
+    private fun run(
+        id: String,
+        url: String,
+        request: DownloadRequest,
+        dir: File,
+        simple: Boolean,
+        onProgress: (Float, Long?) -> Unit,
+    ) {
+        val yt = YoutubeDLRequest(url)
+        yt.addOption("--no-playlist")
+        if (!simple) {
+            // A JPEG next to the media file, used for the card and the player cover.
+            yt.addOption("--write-thumbnail")
+            yt.addOption("--convert-thumbnails", "jpg")
+        }
+        yt.addOption("--no-mtime")
+        yt.addOption("-o", "${dir.absolutePath}/%(title).100B.%(ext)s")
+        when (request.kind) {
+            MediaKind.Video -> {
+                val h = request.quality.maxHeight
+                val cap = if (h != null) "[height<=$h]" else ""
+                val format = if (simple) "b$cap/bv*$cap+ba/b" else "bv*$cap[ext=mp4]+ba[ext=m4a]/b$cap[ext=mp4]/bv*$cap+ba/b$cap/b"
+                yt.addOption("-f", format)
+                yt.addOption("--merge-output-format", "mp4")
+            }
+            MediaKind.Audio -> {
+                // YouTube Music has audio-only streams, so plain bestaudio is the right pick.
+                yt.addOption("-f", if (simple) "ba/b" else "bestaudio[ext=m4a]/bestaudio/best")
+                yt.addOption("-x")
+                yt.addOption("--audio-format", audioArg(request.audioFormat))
+                yt.addOption("--audio-quality", "0")
+            }
+        }
+        YoutubeDL.getInstance().execute(yt, id) { progress, eta, _ ->
+            onProgress((progress / 100f).coerceIn(0f, 1f), eta.takeIf { it >= 0 })
+        }
+    }
+
     override fun cancel(id: String) {
+        cancelled.add(id)
         try {
             YoutubeDL.getInstance().destroyProcessById(id)
         } catch (_: Exception) {

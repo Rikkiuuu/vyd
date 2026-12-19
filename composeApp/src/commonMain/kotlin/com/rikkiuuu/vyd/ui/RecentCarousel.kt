@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -127,6 +128,12 @@ private fun RecentCard(
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp)) {
             Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$format · ${done.location.substringBeforeLast('/')}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(
+            onClick = { platform.share(done.source, !isAudio, item.title) },
+            modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+        ) {
+            Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)
         }
         IconButton(onClick = { onRemove(item.id) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
             Icon(Icons.Default.Close, contentDescription = "Remove from list", tint = Color.White)

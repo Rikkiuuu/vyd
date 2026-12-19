@@ -3,6 +3,9 @@
 package com.rikkiuuu.vyd
 
 import android.content.Context
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -73,7 +76,13 @@ class AndroidPlatform(private val context: Context) : VydPlatform {
         }
         val image = bitmap
         if (image != null) {
-            Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+            val fade = remember { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(image) { fade.animateTo(1f, androidx.compose.animation.core.tween(450)) }
+            Image(
+                image, contentDescription = null,
+                modifier = modifier.graphicsLayer { alpha = fade.value },
+                contentScale = ContentScale.Crop,
+            )
         } else {
             Box(modifier) { fallback() }
         }
@@ -82,6 +91,21 @@ class AndroidPlatform(private val context: Context) : VydPlatform {
     @Composable
     override fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
         androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+    }
+
+    override fun share(source: String, isVideo: Boolean, title: String) {
+        val uri = android.net.Uri.parse(source)
+        val mime = context.contentResolver.getType(uri) ?: if (isVideo) "video/mp4" else "audio/*"
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+            clipData = android.content.ClipData.newRawUri(title, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = android.content.Intent.createChooser(send, title)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(chooser)
     }
 
     override suspend fun trim(

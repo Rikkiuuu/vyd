@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -207,7 +210,7 @@ fun PlayerScreen(
         }
 
         // Play/pause: a circle that squares off while playing.
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().cascade(0), contentAlignment = Alignment.Center) {
             val source = remember { MutableInteractionSource() }
             val corner by animateDpAsState(
                 targetValue = if (playback.playing) 24.dp else 44.dp,
@@ -225,9 +228,20 @@ fun PlayerScreen(
             }
         }
 
+        // Opens the system share sheet (WhatsApp, Telegram, Drive and so on).
+        MorphButton(
+            onClick = { platform.share(done.source, isVideo, item.title) },
+            modifier = Modifier.fillMaxWidth().cascade(1),
+            restCorner = 28.dp,
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (isVideo) "Share video" else "Share audio")
+        }
+
         FilledTonalButton(
             onClick = { trimMode = !trimMode; message = null },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().cascade(2),
         ) {
             Text(if (trimMode) "Close trim" else if (isVideo) "Cut a part of this video" else "Cut a part of this audio")
         }

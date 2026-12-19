@@ -38,6 +38,9 @@ interface VydPlatform {
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)
 
+    /** Opens the system share sheet with the saved file. */
+    fun share(source: String, isVideo: Boolean, title: String)
+
     /** Saves the part between [startMs] and [endMs] as a new file. Throws if it fails. */
     suspend fun trim(source: String, isVideo: Boolean, startMs: Long, endMs: Long, title: String): TrimResult
 }

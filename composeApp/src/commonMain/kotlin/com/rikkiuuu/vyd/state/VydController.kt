@@ -14,11 +14,15 @@ import com.rikkiuuu.vyd.model.EngineStatus
 import com.rikkiuuu.vyd.model.MediaKind
 import com.rikkiuuu.vyd.model.ThemeMode
 import com.rikkiuuu.vyd.model.VideoQuality
+import com.rikkiuuu.vyd.platform.BackgroundWork
+import com.rikkiuuu.vyd.platform.NoBackgroundWork
 import com.rikkiuuu.vyd.platform.TrimResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -42,6 +46,7 @@ class VydController(
     private val prefs: Prefs,
     private val scope: CoroutineScope,
     val appVersion: String,
+    private val background: BackgroundWork = NoBackgroundWork,
 ) {
     private val _state = MutableStateFlow(loadInitial())
     val state: StateFlow<VydState> = _state.asStateFlow()
@@ -53,6 +58,15 @@ class VydController(
     fun start() {
         scope.launch { engine.status.collect { s -> _state.update { it.copy(engine = s) } } }
         scope.launch { engine.prepare() }
+        // Tell the platform how much is running so it can keep the app alive in the background.
+        scope.launch {
+            _state.map { s ->
+                val running = s.items.filter { it.status is DownloadStatus.Running || it.status is DownloadStatus.Updating }
+                val known = running.mapNotNull { (it.status as? DownloadStatus.Running)?.progress }
+                val percent = if (known.size == running.size && known.isNotEmpty()) (known.average() * 100).toInt() else null
+                running.size to percent
+            }.distinctUntilChanged().collect { (n, p) -> background.update(n, p) }
+        }
     }
 
     // ---- input and options ----
@@ -167,6 +181,7 @@ class VydController(
                     run(id, request, mayUpdateAndRetry = false)
                 } else {
                     val error = ErrorMessages.friendly(kind, afterUpdate = !mayUpdateAndRetry)
+                        .copy(details = result.rawMessage.trim().takeLast(500))
                     mutate(id) { it.copy(status = DownloadStatus.Failed(error)) }
                 }
             }

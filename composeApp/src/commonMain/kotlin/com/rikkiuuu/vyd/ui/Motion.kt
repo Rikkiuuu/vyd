@@ -6,7 +6,13 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
@@ -92,3 +98,16 @@ fun Modifier.morphElement(key: Any, scopes: MorphScopes): Modifier =
             boundsTransform = { _, _ -> spring<Rect>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow) },
         )
     }
+
+/** Slow pulse, for a placeholder that stands in for something still loading. */
+@Composable
+fun Modifier.flashing(): Modifier {
+    val transition = rememberInfiniteTransition(label = "flash")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "flashAlpha",
+    )
+    return graphicsLayer { this.alpha = alpha }
+}

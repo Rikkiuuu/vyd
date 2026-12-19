@@ -3,6 +3,7 @@ package com.rikkiuuu.vyd
 import com.rikkiuuu.vyd.engine.ErrorMessages
 import com.rikkiuuu.vyd.engine.FailureKind
 import com.rikkiuuu.vyd.engine.extractUrl
+import com.rikkiuuu.vyd.engine.normalizeUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,5 +23,14 @@ class LogicTest {
         assertEquals("https://youtu.be/abc", extractUrl("Watch this https://youtu.be/abc, it's great"))
         assertEquals("https://site.com/v/1", extractUrl("site.com/v/1"))
         assertNull(extractUrl("hello there"))
+    }
+
+    @Test
+    fun cleansYouTubeMusicLinks() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=abc123",
+            normalizeUrl("https://music.youtube.com/watch?v=abc123&list=RDAMVMabc123&si=xyz"),
+        )
+        assertEquals("https://youtu.be/abc", normalizeUrl("https://youtu.be/abc"))
     }
 }

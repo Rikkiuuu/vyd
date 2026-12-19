@@ -1,6 +1,8 @@
 package com.rikkiuuu.vyd.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +43,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -191,6 +198,18 @@ fun KindBadge(item: DownloadItem, modifier: Modifier = Modifier) {
     }
 }
 
+/** Blank, flashing stand-in for the thumbnail while a download is still running. */
+@Composable
+fun ThumbnailPlaceholder(item: DownloadItem, modifier: Modifier = Modifier) {
+    val isAudio = item.request.kind == MediaKind.Audio
+    Box(
+        modifier
+            .then(if (isAudio) Modifier.size(64.dp) else Modifier.width(100.dp).height(58.dp))
+            .flashing()
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, if (isAudio) CircleShape else RoundedCornerShape(16.dp)),
+    )
+}
+
 private fun etaText(seconds: Long?): String = when {
     seconds == null || seconds < 0 -> "Downloading"
     seconds < 60 -> "Downloading, about $seconds seconds left"
@@ -209,8 +228,14 @@ fun DownloadCard(
     val scheme = MaterialTheme.colorScheme
     val status = item.status
     val failed = status is DownloadStatus.Failed
+    var showDetails by remember { mutableStateOf(false) }
+    val smooth by animateFloatAsState(
+        targetValue = (status as? DownloadStatus.Running)?.progress ?: 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+        label = "smoothProgress",
+    )
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
         shape = RoundedCornerShape(28.dp),
         color = if (failed) scheme.errorContainer else scheme.surfaceContainer,
         contentColor = if (failed) scheme.onErrorContainer else scheme.onSurface,
@@ -220,7 +245,11 @@ fun DownloadCard(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!failed) KindBadge(item)
+            when {
+                failed -> {}
+                status is DownloadStatus.Running || status == DownloadStatus.Updating -> ThumbnailPlaceholder(item)
+                else -> KindBadge(item)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (status) {
                     is DownloadStatus.Running -> {
@@ -230,7 +259,7 @@ fun DownloadCard(
                                 Text("${(status.progress * 100).toInt()}%", color = scheme.onSurfaceVariant)
                             }
                         }
-                        WavyProgress(status.progress)
+                        WavyProgress(if (status.progress == null) null else smooth)
                         Text(etaText(status.etaSeconds), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
                     DownloadStatus.Updating -> {
@@ -245,6 +274,12 @@ fun DownloadCard(
                     is DownloadStatus.Failed -> {
                         Text(status.error.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(status.error.body, style = MaterialTheme.typography.bodyMedium)
+                        if (status.error.details != null) {
+                            TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Hide details" else "Details") }
+                            if (showDetails) {
+                                Text(status.error.details, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            }
+                        }
                     }
                     DownloadStatus.Cancelled -> {
                         Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
