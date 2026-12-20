@@ -16,17 +16,13 @@
 </div>
 
 > [!WARNING]
-> **0.0.1-Testing.** This is an early build. Things will break, and nothing is saved between launches yet. Bug reports are welcome.
+> **0.1.0-Testing.** This is an early build. Things will break, and nothing is saved between launches yet. Bug reports are welcome.
 
 ---
 
 # Download
 
-<<<<<<< Updated upstream 
 Grab the APK from GitHub.
-=======
-Grab the APK from GitHub.
->>>>>>> Stashed changes
 
 [![Get it on GitHub](https://img.shields.io/badge/Download-GitHub%20Releases-2563EB?style=for-the-badge&labelColor=1f2937&logo=github&logoColor=white)](https://github.com/rikkiuuu/vyd/releases/latest)
 
