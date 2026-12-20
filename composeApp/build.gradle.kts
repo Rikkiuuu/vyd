@@ -7,6 +7,11 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+val vydVersion = "0.1.1-Testing"
+
+// APK files come out as Vyd-<version>-<cpu>-<type>.apk
+base { archivesName.set("Vyd-$vydVersion") }
+
 kotlin {
     androidTarget {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -46,8 +51,8 @@ android {
         applicationId = "com.rikkiuuu.vyd"
         minSdk = 29 // MediaStore saving without storage permissions
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.0-Testing"
+        versionCode = 3
+        versionName = vydVersion
     }
 
     compileOptions {

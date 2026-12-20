@@ -323,9 +323,9 @@ fun PlayerScreen(
 }
 
 @Composable
-internal fun PauseGlyph(size: Dp = 32.dp) {
+internal fun PauseGlyph(glyphSize: Dp = 32.dp) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(glyphSize)) {
         val bar = size.width * 0.28f
         val gap = size.width * 0.16f
         val left = (size.width - 2 * bar - gap) / 2f

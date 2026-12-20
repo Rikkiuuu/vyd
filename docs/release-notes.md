@@ -1,4 +1,4 @@
-## Vyd 0.1.0-Testing
+## Vyd 0.1.1-Testing
 
 An early test build. Things will break, so please tell me what does. Needs Android 10 or newer.
 
@@ -12,17 +12,27 @@ An early test build. Things will break, so please tell me what does. Needs Andro
 - **Background downloads.** A notification with progress keeps downloads alive when you leave the app.
 - **History.** Finished downloads are kept between launches.
 - **YouTube Music links** are cleaned up before downloading, and a failed download now has a Details button with the real error.
+- **New look.** The Vyd icon, spring and morph animations, a swipeable carousel, pull to refresh, and a flashing placeholder while a thumbnail loads.
+- **Smaller release APKs**, and the app is now under the MIT license.
 
-| Device Compatibility | Support |
+### Fixes
+
+- Fixed a build error in the player screen.
+- Removed a build warning about native libraries.
+
+### Which file to download
+
+| File | For |
 | --- | --- |
-| Minimum Android Version | Android 10+ |
-| 64-bit ARM (arm64-v8a) | Supported |
-|32-bit ARM (armeabi-v7a) | Supported |
+| `arm64-v8a` | Almost every phone made in the last several years. Start here. |
+| `armeabi-v7a` | Old 32-bit phones |
+| `x86_64` | Emulators |
 
+Each CPU type comes as a `release` file and a `debug` file. Use **release**, it is smaller. Use **debug** only if release crashes, and attach what you find to a bug report.
 
 ### Good to know
 
 - Pausing does not survive closing the app. A paused download starts over after a restart.
 - Cutting a video does not re-encode it, so a clip can start a moment before the point you picked.
 - Vyd does not update itself yet. To update, install the newer APK over this one.
-- Found a bug? [Open an issue](https://github.com/Rikkiuuu/vyd/issues) and say which file you installed and what phone you have.
+- Found a bug? [Open an issue](https://github.com/rikkiuuu/vyd/issues) and say which file you installed and what phone you have.

@@ -318,7 +318,7 @@ fun DownloadCard(
                 is DownloadStatus.Running, DownloadStatus.Queued, DownloadStatus.Waiting ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = onPause, modifier = Modifier.size(48.dp)) {
-                            PauseGlyph(size = 18.dp)
+                            PauseGlyph(glyphSize = 18.dp)
                         }
                         FilledTonalIconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Cancel download")

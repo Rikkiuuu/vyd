@@ -16,7 +16,7 @@
 </div>
 
 > [!WARNING]
-> **0.1.0-Testing.** This is an early build. Things will break, and nothing is saved between launches yet. Bug reports are welcome.
+> **0.1.1-Testing.** This is an early build. Things will break, and nothing is saved between launches yet. Bug reports are welcome.
 
 ---
 
