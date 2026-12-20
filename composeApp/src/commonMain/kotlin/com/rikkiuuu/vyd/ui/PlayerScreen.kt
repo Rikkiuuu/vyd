@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rikkiuuu.vyd.model.DownloadItem
 import com.rikkiuuu.vyd.model.DownloadStatus
@@ -263,6 +264,14 @@ fun PlayerScreen(
                     Text("Length ${formatTime((range.endInclusive - range.start).toLong())}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     Text("End ${formatTime(range.endInclusive.toLong())}", style = MaterialTheme.typography.bodySmall)
                 }
+                if (isVideo) {
+                    Text(
+                        "Videos are cut without re-encoding, so the clip can start a moment before the point you chose.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {
                         player.seekTo(range.start.toLong())
@@ -314,9 +323,9 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PauseGlyph() {
+internal fun PauseGlyph(size: Dp = 32.dp) {
     val color = LocalContentColor.current
-    Canvas(Modifier.size(32.dp)) {
+    Canvas(Modifier.size(size)) {
         val bar = size.width * 0.28f
         val gap = size.width * 0.16f
         val left = (size.width - 2 * bar - gap) / 2f

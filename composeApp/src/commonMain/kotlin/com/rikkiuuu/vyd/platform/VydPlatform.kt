@@ -41,6 +41,9 @@ interface VydPlatform {
     /** Opens the system share sheet with the saved file. */
     fun share(source: String, isVideo: Boolean, title: String)
 
+    /** Opens the folder the file was saved in, or the file itself if no file manager takes the folder. */
+    fun showInFolder(location: String, source: String, isVideo: Boolean)
+
     /** Saves the part between [startMs] and [endMs] as a new file. Throws if it fails. */
     suspend fun trim(source: String, isVideo: Boolean, startMs: Long, endMs: Long, title: String): TrimResult
 }

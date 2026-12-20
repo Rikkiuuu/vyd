@@ -4,6 +4,13 @@ import com.rikkiuuu.vyd.engine.ErrorMessages
 import com.rikkiuuu.vyd.engine.FailureKind
 import com.rikkiuuu.vyd.engine.extractUrl
 import com.rikkiuuu.vyd.engine.normalizeUrl
+import com.rikkiuuu.vyd.model.AudioFormat
+import com.rikkiuuu.vyd.model.DownloadItem
+import com.rikkiuuu.vyd.model.DownloadRequest
+import com.rikkiuuu.vyd.model.DownloadStatus
+import com.rikkiuuu.vyd.model.MediaKind
+import com.rikkiuuu.vyd.model.VideoQuality
+import com.rikkiuuu.vyd.state.HistoryCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -32,5 +39,20 @@ class LogicTest {
             normalizeUrl("https://music.youtube.com/watch?v=abc123&list=RDAMVMabc123&si=xyz"),
         )
         assertEquals("https://youtu.be/abc", normalizeUrl("https://youtu.be/abc"))
+    }
+
+    @Test
+    fun historySurvivesEncodeAndDecode() {
+        val tricky = "Song\twith\ttabs, a \\ backslash\nand a new line"
+        val item = DownloadItem(
+            id = "d7",
+            request = DownloadRequest("https://youtu.be/abc", MediaKind.Audio, AudioFormat.Opus, VideoQuality.P720),
+            title = tricky,
+            status = DownloadStatus.Finished("Music/Vyd/a.opus", "content://media/external/audio/media/9", null),
+        )
+        val running = item.copy(id = "d8", status = DownloadStatus.Queued)
+        val back = HistoryCodec.decode(HistoryCodec.encode(listOf(item, running)))
+        assertEquals(listOf(item), back)
+        assertEquals(emptyList(), HistoryCodec.decode("garbage line"))
     }
 }

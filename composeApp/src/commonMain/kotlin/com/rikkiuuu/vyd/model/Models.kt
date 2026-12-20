@@ -37,6 +37,12 @@ sealed interface DownloadStatus {
     /** progress is null while the size is not known yet. */
     data class Running(val progress: Float?, val etaSeconds: Long?) : DownloadStatus
     data object Updating : DownloadStatus
+    /** Waiting for a free slot (only a few downloads run at once). */
+    data object Queued : DownloadStatus
+    /** Stopped by the person. The partial file is kept, so resuming continues where it left off. */
+    data class Paused(val progress: Float?) : DownloadStatus
+    /** No connection. Vyd tries again by itself when it comes back. */
+    data object Waiting : DownloadStatus
     data class Finished(val location: String, val source: String, val thumbnail: String?) : DownloadStatus
     data class Failed(val error: FriendlyError) : DownloadStatus
     data object Cancelled : DownloadStatus
@@ -47,4 +53,28 @@ data class DownloadItem(
     val request: DownloadRequest,
     val title: String,
     val status: DownloadStatus,
+    /** Counts automatic retries after a lost connection. */
+    val attempts: Int = 0,
+    /** Changes every time the download is (re)started, so a stopped run can't touch the new one. */
+    val run: Int = 0,
 )
+
+/** What Vyd learned about a link before downloading it. */
+data class MediaInfo(
+    val title: String,
+    val uploader: String?,
+    val durationSeconds: Long?,
+    val maxHeight: Int?,
+    /** Biggest video stream at each height, in bytes, when the site says. */
+    val videoSizes: Map<Int, Long> = emptyMap(),
+    val audioSize: Long? = null,
+    /** Path of a small image on the phone, or null. */
+    val thumbnail: String?,
+)
+
+sealed interface PreviewState {
+    val url: String
+    data class Loading(override val url: String) : PreviewState
+    data class Ready(override val url: String, val info: MediaInfo) : PreviewState
+    data class Failed(override val url: String, val error: FriendlyError) : PreviewState
+}

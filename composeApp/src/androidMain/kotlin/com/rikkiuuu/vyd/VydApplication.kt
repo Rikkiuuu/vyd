@@ -15,7 +15,7 @@ class VydApplication : Application() {
         super.onCreate()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
-        controller = VydController(YtDlpEngine(this), AndroidPrefs(this), scope, version, AndroidBackgroundWork(this))
+        controller = VydController(YtDlpEngine(this), AndroidPrefs(this), scope, version, AndroidBackgroundWork(this), AndroidNetworkMonitor(this))
         controller.start()
     }
 }

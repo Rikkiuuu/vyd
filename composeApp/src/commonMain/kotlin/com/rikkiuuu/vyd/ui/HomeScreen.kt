@@ -1,11 +1,25 @@
 package com.rikkiuuu.vyd.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import com.rikkiuuu.vyd.model.PreviewState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +44,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,6 +114,19 @@ fun HomeScreen(
             ) {
                 item(key = "input") { InputBlock(state, controller, playIntro) }
 
+                item(key = "preview") {
+                    AnimatedVisibility(
+                        visible = state.preview != null,
+                        enter = fadeIn() + expandVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        // Keep the last card on screen while it animates out.
+                        var last by remember { mutableStateOf<PreviewState?>(null) }
+                        SideEffect { if (state.preview != null) last = state.preview }
+                        (state.preview ?: last)?.let { PreviewCard(it, state, controller) }
+                    }
+                }
+
                 if (finished.isNotEmpty()) {
                     stickyHeader(key = "header-ready") { SectionHeader("Ready to play") }
                     item(key = "carousel") {
@@ -112,6 +140,8 @@ fun HomeScreen(
                         DownloadCard(
                             item = item,
                             onCancel = { controller.cancel(item.id) },
+                            onPause = { controller.pause(item.id) },
+                            onResume = { controller.resume(item.id) },
                             onRetry = { controller.retry(item.id) },
                             onRemove = { controller.remove(item.id) },
                             modifier = Modifier.animateItem(),
@@ -197,14 +227,23 @@ private fun InputBlock(state: VydState, controller: VydController, playIntro: Bo
             modifier = Modifier.fillMaxWidth().cascade(2, playIntro),
         )
 
-        Row(
-            Modifier.cascade(3, playIntro).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (state.kind == MediaKind.Video) {
-                VideoQuality.entries.forEach { q -> OptionChip(q.label, state.quality == q) { controller.setQuality(q) } }
-            } else {
-                AudioFormat.entries.forEach { f -> OptionChip(f.label, state.audioFormat == f) { controller.setAudioFormat(f) } }
+        // The options change with Video / Audio: the old row slides out, the new one slides in.
+        AnimatedContent(
+            targetState = state.kind,
+            modifier = Modifier.cascade(3, playIntro),
+            transitionSpec = {
+                val dir = if (targetState == MediaKind.Audio) 1 else -1
+                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + slideInHorizontally(spring(0.8f, Spring.StiffnessMediumLow)) { dir * it / 3 }) togetherWith
+                    (fadeOut() + slideOutHorizontally { -dir * it / 3 })
+            },
+            label = "options",
+        ) { kind ->
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (kind == MediaKind.Video) {
+                    VideoQuality.entries.forEach { q -> OptionChip(q.label, state.quality == q) { controller.setQuality(q) } }
+                } else {
+                    AudioFormat.entries.forEach { f -> OptionChip(f.label, state.audioFormat == f) { controller.setAudioFormat(f) } }
+                }
             }
         }
 
@@ -212,6 +251,8 @@ private fun InputBlock(state: VydState, controller: VydController, playIntro: Bo
             onClick = controller::startDownload,
             modifier = Modifier.fillMaxWidth().height(64.dp).cascade(4, playIntro),
         ) {
+            Icon(DownloadIcon, contentDescription = null)
+            Spacer(Modifier.width(10.dp))
             Text("Download", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }

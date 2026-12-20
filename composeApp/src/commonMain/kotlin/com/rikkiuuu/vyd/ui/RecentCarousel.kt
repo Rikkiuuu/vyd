@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -129,11 +130,13 @@ private fun RecentCard(
             Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$format · ${done.location.substringBeforeLast('/')}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(
-            onClick = { platform.share(done.source, !isAudio, item.title) },
-            modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
-        ) {
-            Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)
+        Row(Modifier.align(Alignment.TopStart).padding(4.dp)) {
+            IconButton(onClick = { platform.share(done.source, !isAudio, item.title) }) {
+                Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)
+            }
+            IconButton(onClick = { platform.showInFolder(done.location, done.source, !isAudio) }) {
+                Icon(FolderIcon, contentDescription = "Show in folder", tint = Color.White)
+            }
         }
         IconButton(onClick = { onRemove(item.id) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
             Icon(Icons.Default.Close, contentDescription = "Remove from list", tint = Color.White)

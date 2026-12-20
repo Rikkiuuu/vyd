@@ -2,6 +2,7 @@ package com.rikkiuuu.vyd.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,9 +16,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +51,33 @@ fun SettingsScreen(state: VydState, controller: VydController, modifier: Modifie
                 )
             }
 
-            SettingsCard("Downloader", Modifier.cascade(1)) {
+            SettingsCard("Downloads", Modifier.cascade(1)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Look before downloading", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Shows the title, length and quality of a link first.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = state.previewFirst, onCheckedChange = controller::setPreviewFirst)
+                }
+                Text("Downloads at the same time", style = MaterialTheme.typography.bodyMedium)
+                ConnectedToggleGroup(
+                    options = listOf("1", "2", "3"),
+                    selectedIndex = state.parallel - 1,
+                    onSelect = { controller.setParallel(it + 1) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "The rest wait in line. If the connection drops, Vyd waits and tries again by itself.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsCard("Downloader", Modifier.cascade(2)) {
                 Text(engineText(state.engine), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Vyd checks for a newer downloader every time it opens, and again if a website stops working. You can also pull down on the Download screen.",
@@ -64,11 +93,11 @@ fun SettingsScreen(state: VydState, controller: VydController, modifier: Modifie
                 }
             }
 
-            SettingsCard("Saved files", Modifier.cascade(2)) {
+            SettingsCard("Saved files", Modifier.cascade(3)) {
                 Text(controller.saveHint, style = MaterialTheme.typography.bodyMedium)
             }
 
-            SettingsCard("About", Modifier.cascade(3)) {
+            SettingsCard("About", Modifier.cascade(4)) {
                 Text("Vyd ${controller.appVersion}", style = MaterialTheme.typography.bodyMedium)
                 Text("Open source under the MIT license.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }

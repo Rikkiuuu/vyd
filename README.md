@@ -22,7 +22,11 @@
 
 # Download
 
+<<<<<<< Updated upstream
 Vyd is not on any app store yet. Grab the APK from GitHub.
+=======
+Grab the APK from GitHub.
+>>>>>>> Stashed changes
 
 [![Get it on GitHub](https://img.shields.io/badge/Download-GitHub%20Releases-2563EB?style=for-the-badge&labelColor=1f2937&logo=github&logoColor=white)](https://github.com/rikkiuuu/vyd/releases/latest)
 
@@ -34,8 +38,33 @@ Not sure which file to pick? Use the one called `universal`. The others are smal
 
 # Features
 
+## Downloading
+• Paste links or share directly from other apps
+• Video downloads up to 1080p
+• Audio-only downloads
+• Preview with title, length, resolution and size
+## Audio Formats
+• MP3, M4A and Opusyd
+• Thumbnails for audio
+## • Queue with pause and resume
+• Choose how many downloads run at once
+• Retries when the connection returns
+• Keeps going in the background
+• Automatic cleanup of incomplete files
+## Player
+• Play video and audio inside the app
+• Cut a part and save it as a new clip
+• Share to any app or open the folder
+## Library
+• Finished downloads kept between launches
+• Swipeable carousel with thumbnails
+---
+
+# Screenshots
+
 <table>
   <tr>
+<<<<<<< Updated upstream
     <td valign="top" width="50%">
 
 **Downloading**
@@ -51,6 +80,20 @@ Not sure which file to pick? Use the one called `universal`. The others are smal
     <td valign="top" width="50%">
 
   </td>
+=======
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home.png" alt="Home screen" width="100%">
+      <br><sub><b>Home</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/downloading.png" alt="Download in progress" width="100%">
+      <br><sub><b>Downloading</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/audio.png" alt="Audio options" width="100%">
+      <br><sub><b>Audio options</b></sub>
+    </td>
+>>>>>>> Stashed changes
   </tr>
 </table>
 
@@ -59,7 +102,6 @@ Not sure which file to pick? Use the one called `universal`. The others are smal
 # Credits
 
 [yt-dlp](https://github.com/yt-dlp/yt-dlp), [youtubedl-android](https://github.com/yausername/youtubedl-android) and its maintained fork, Jetpack Compose, Compose Multiplatform and Material 3.
-
 
 # License
 

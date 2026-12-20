@@ -2,6 +2,7 @@ package com.rikkiuuu.vyd.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -29,7 +30,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -48,6 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -119,25 +126,26 @@ fun ConnectedToggleGroup(
         options.forEachIndexed { i, label ->
             val isSelected = i == selectedIndex
             val source = remember { MutableInteractionSource() }
-            val shape = when {
-                isSelected -> RoundedCornerShape(28.dp)
-                i == 0 -> RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp)
-                i == options.lastIndex -> RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp)
-                else -> RoundedCornerShape(8.dp)
-            }
-            val buttonModifier = Modifier
-                .weight(1f)
-                .height(56.dp)
-                .springPress(source, pressedScale = 0.96f, hoverScale = 1.02f)
-                .semantics { this.selected = isSelected }
-            if (isSelected) {
-                Button(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier, interactionSource = source) {
-                    Text(label, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                FilledTonalButton(onClick = { onSelect(i) }, shape = shape, modifier = buttonModifier, interactionSource = source) {
-                    Text(label)
-                }
+            // Colors and corners spring to their new values, so the choice morphs instead of snapping.
+            val spec = spring<Dp>(0.6f, Spring.StiffnessMediumLow)
+            val start by animateDpAsState(if (isSelected || i == 0) 28.dp else 8.dp, spec, label = "start")
+            val end by animateDpAsState(if (isSelected || i == options.lastIndex) 28.dp else 8.dp, spec, label = "end")
+            val bg by animateColorAsState(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, label = "bg")
+            val fg by animateColorAsState(if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, label = "fg")
+            val s0 = start.coerceAtLeast(0.dp)
+            val e0 = end.coerceAtLeast(0.dp)
+            Button(
+                onClick = { onSelect(i) },
+                shape = RoundedCornerShape(s0, e0, e0, s0),
+                colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+                interactionSource = source,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp)
+                    .springPress(source, pressedScale = 0.96f, hoverScale = 1.02f)
+                    .semantics { this.selected = isSelected },
+            ) {
+                Text(label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
             }
         }
     }
@@ -221,6 +229,8 @@ private fun etaText(seconds: Long?): String = when {
 fun DownloadCard(
     item: DownloadItem,
     onCancel: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -247,7 +257,8 @@ fun DownloadCard(
         ) {
             when {
                 failed -> {}
-                status is DownloadStatus.Running || status == DownloadStatus.Updating -> ThumbnailPlaceholder(item)
+                status is DownloadStatus.Running || status == DownloadStatus.Updating ||
+                    status == DownloadStatus.Queued || status == DownloadStatus.Waiting -> ThumbnailPlaceholder(item)
                 else -> KindBadge(item)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -261,6 +272,22 @@ fun DownloadCard(
                         }
                         WavyProgress(if (status.progress == null) null else smooth)
                         Text(etaText(status.etaSeconds), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
+                    DownloadStatus.Queued -> {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text("Waiting in line", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
+                    DownloadStatus.Waiting -> {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text("No connection. Vyd will try again when it's back.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
+                    is DownloadStatus.Paused -> {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(
+                            if (status.progress != null) "Paused at ${(status.progress * 100).toInt()}%" else "Paused",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
                     DownloadStatus.Updating -> {
                         Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -288,9 +315,27 @@ fun DownloadCard(
                 }
             }
             when (status) {
-                is DownloadStatus.Running, DownloadStatus.Updating ->
+                is DownloadStatus.Running, DownloadStatus.Queued, DownloadStatus.Waiting ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton(onClick = onPause, modifier = Modifier.size(48.dp)) {
+                            PauseGlyph(size = 18.dp)
+                        }
+                        FilledTonalIconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel download")
+                        }
+                    }
+                DownloadStatus.Updating ->
                     FilledTonalIconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Cancel download")
+                    }
+                is DownloadStatus.Paused ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalIconButton(onClick = onResume, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Resume download")
+                        }
+                        FilledTonalIconButton(onClick = onCancel, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel download")
+                        }
                     }
                 is DownloadStatus.Failed ->
                     Column(horizontalAlignment = Alignment.End) {
@@ -305,3 +350,22 @@ fun DownloadCard(
         }
     }
 }
+
+/** The standard download arrow. Not in the core icon set, so it is drawn from its outline. */
+val DownloadIcon: ImageVector = ImageVector.Builder("Download", 24.dp, 24.dp, 24f, 24f).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(5f, 20f); horizontalLineToRelative(14f); verticalLineToRelative(-2f); horizontalLineTo(5f); close()
+        moveTo(19f, 9f); horizontalLineToRelative(-4f); verticalLineTo(3f); horizontalLineTo(9f); verticalLineToRelative(6f)
+        horizontalLineTo(5f); lineToRelative(7f, 7f); close()
+    }
+}.build()
+
+val FolderIcon: ImageVector = ImageVector.Builder("Folder", 24.dp, 24.dp, 24f, 24f).apply {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(10f, 4f); horizontalLineTo(4f)
+        curveToRelative(-1.1f, 0f, -1.99f, 0.9f, -1.99f, 2f); lineTo(2f, 18f)
+        curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f); horizontalLineToRelative(16f)
+        curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f); verticalLineTo(8f)
+        curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f); horizontalLineToRelative(-8f); lineToRelative(-2f, -2f); close()
+    }
+}.build()

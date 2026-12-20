@@ -3,10 +3,12 @@ package com.rikkiuuu.vyd
 import android.content.Context
 import com.rikkiuuu.vyd.engine.DownloadEngine
 import com.rikkiuuu.vyd.engine.EngineResult
+import com.rikkiuuu.vyd.engine.hostOf
 import com.rikkiuuu.vyd.engine.normalizeUrl
 import com.rikkiuuu.vyd.model.AudioFormat
 import com.rikkiuuu.vyd.model.DownloadRequest
 import com.rikkiuuu.vyd.model.EngineStatus
+import com.rikkiuuu.vyd.model.MediaInfo
 import com.rikkiuuu.vyd.model.MediaKind
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -33,11 +35,15 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
     override val saveHint: String = "Videos go to Movies/Vyd and audio goes to Music/Vyd."
 
     private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val paused = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val initLock = Mutex()
     private var ready = false
 
     override suspend fun prepare() {
         withContext(Dispatchers.IO) {
+            // Leftovers from a run that was killed. Paused downloads don't survive a restart.
+            File(context.cacheDir, "dl").deleteRecursively()
+            File(context.cacheDir, "previews").deleteRecursively()
             initLock.withLock {
                 if (!ready) {
                     try {
@@ -75,16 +81,17 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
         if (!ready) return@withContext EngineResult.Failure("the downloader is not ready")
         val dir = File(context.cacheDir, "dl/$id")
         cancelled.remove(id)
+        paused.remove(id)
         try {
             val url = normalizeUrl(request.url)
-            dir.deleteRecursively()
+            // Not wiped on purpose: after a pause, yt-dlp continues the partial file in here.
             dir.mkdirs()
             try {
                 run(id, url, request, dir, simple = false, onProgress)
             } catch (first: CancellationException) {
                 throw first
             } catch (first: Exception) {
-                if (id in cancelled) throw first
+                if (id in cancelled || id in paused) throw first
                 // Second chance with the plainest options: no thumbnail, any format that works.
                 dir.deleteRecursively()
                 dir.mkdirs()
@@ -116,8 +123,8 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
         } catch (e: Exception) {
             EngineResult.Failure(e.message ?: e.toString())
         } finally {
-            // Also removes partial files after a cancel or failure.
-            dir.deleteRecursively()
+            // Also removes partial files after a cancel or failure, but not after a pause.
+            if (id !in paused) dir.deleteRecursively()
         }
     }
 
@@ -159,13 +166,66 @@ class YtDlpEngine(private val context: Context) : DownloadEngine {
         }
     }
 
-    override fun cancel(id: String) {
-        cancelled.add(id)
+    override fun pause(id: String) {
+        paused.add(id)
         try {
             YoutubeDL.getInstance().destroyProcessById(id)
         } catch (_: Exception) {
         }
     }
+
+    override fun cancel(id: String) {
+        cancelled.add(id)
+        paused.remove(id)
+        try {
+            YoutubeDL.getInstance().destroyProcessById(id)
+        } catch (_: Exception) {
+        }
+        // A paused download has no running process to clean up after itself.
+        File(context.cacheDir, "dl/$id").deleteRecursively()
+    }
+
+    override fun exists(source: String): Boolean = try {
+        context.contentResolver.openFileDescriptor(android.net.Uri.parse(source), "r")?.use { true } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    override suspend fun info(url: String): MediaInfo = withContext(Dispatchers.IO) {
+        check(ready) { "the downloader is not ready" }
+        val request = YoutubeDLRequest(normalizeUrl(url))
+        request.addOption("--no-playlist")
+        val info = YoutubeDL.getInstance().getInfo(request)
+        val formats = info.formats.orEmpty()
+        val video = formats.filter { it.vcodec != null && it.vcodec != "none" && it.height > 0 }
+        val sizes = video.groupBy { it.height }
+            .mapValues { (_, list) -> list.maxOf { maxOf(it.fileSize, it.fileSizeApproximate) } }
+            .filterValues { it > 0 }
+        val audio = formats.filter { it.vcodec == null || it.vcodec == "none" }
+            .maxOfOrNull { maxOf(it.fileSize, it.fileSizeApproximate) }
+            ?.takeIf { it > 0 }
+        MediaInfo(
+            title = info.title?.takeIf { it.isNotBlank() } ?: hostOf(url),
+            uploader = info.uploader,
+            durationSeconds = runCatching { info.duration.toLong() }.getOrNull()?.takeIf { it > 0 },
+            maxHeight = video.maxOfOrNull { it.height },
+            videoSizes = sizes,
+            audioSize = audio,
+            thumbnail = info.thumbnail?.let { fetchThumbnail(it) },
+        )
+    }
+
+    /** Small download of the preview picture into the cache. Failing just means no picture. */
+    private fun fetchThumbnail(address: String): String? = runCatching {
+        val target = File(context.cacheDir, "previews/${address.hashCode()}.img")
+        target.parentFile?.mkdirs()
+        val connection = java.net.URL(address).openConnection().apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+        }
+        connection.getInputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+        target.absolutePath
+    }.getOrNull()
 
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
     private val nonMedia = imageExtensions + setOf("part", "ytdl", "temp", "json", "vtt", "srt")

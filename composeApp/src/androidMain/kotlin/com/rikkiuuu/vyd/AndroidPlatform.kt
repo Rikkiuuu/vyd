@@ -22,11 +22,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.Transformer
 import androidx.media3.ui.PlayerView
 import com.rikkiuuu.vyd.model.MediaKind
 import com.rikkiuuu.vyd.platform.PlaybackState
@@ -43,13 +38,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
-/** Playback with ExoPlayer, trimming with Media3 Transformer, thumbnails with BitmapFactory. */
+/** Playback with ExoPlayer, trimming with the bundled ffmpeg, thumbnails with BitmapFactory. */
 class AndroidPlatform(private val context: Context) : VydPlatform {
 
     override fun createPlayer(source: String, isVideo: Boolean): PlayerHandle = ExoHandle(context, source)
@@ -108,59 +100,71 @@ class AndroidPlatform(private val context: Context) : VydPlatform {
         context.startActivity(chooser)
     }
 
+    override fun showInFolder(location: String, source: String, isVideo: Boolean) {
+        val flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val folder = android.provider.DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:" + location.substringBeforeLast('/'),
+        )
+        try {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(folder, android.provider.DocumentsContract.Document.MIME_TYPE_DIR).addFlags(flags),
+            )
+        } catch (_: Exception) {
+            val mime = context.contentResolver.getType(android.net.Uri.parse(source)) ?: if (isVideo) "video/*" else "audio/*"
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(source), mime).addFlags(flags),
+                )
+            }
+        }
+    }
+
     override suspend fun trim(
         source: String,
         isVideo: Boolean,
         startMs: Long,
         endMs: Long,
         title: String,
-    ): TrimResult {
-        val ext = if (isVideo) "mp4" else "m4a"
-        val safeTitle = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifBlank { "clip" }.take(80)
+    ): TrimResult = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "trim/${System.nanoTime()}").apply { mkdirs() }
-        val output = File(dir, "$safeTitle (clip).$ext")
         try {
-            exportClip(source, output, startMs, endMs)
-            val saved = withContext(Dispatchers.IO) {
-                MediaSaver.save(context, output, if (isVideo) MediaKind.Video else MediaKind.Audio)
-            }
-            return TrimResult(saved.location, saved.uri)
+            val uri = android.net.Uri.parse(source)
+            val ext = extensionOf(uri) ?: if (isVideo) "mp4" else "m4a"
+            // ffmpeg can't open content:// links, so it gets a plain copy of the file.
+            val input = File(dir, "in.$ext")
+            val stream = context.contentResolver.openInputStream(uri) ?: error("could not open the file")
+            stream.use { i -> input.outputStream().use { o -> i.copyTo(o) } }
+
+            val safeTitle = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifBlank { "clip" }.take(80)
+            val output = File(dir, "$safeTitle (clip).$ext")
+            // Copies the streams without re-encoding: fast and no quality loss. A video cut starts
+            // at the nearest earlier keyframe, so it can begin a moment before the chosen point.
+            Ffmpeg.run(
+                context,
+                listOf(
+                    "-y", "-ss", seconds(startMs), "-i", input.absolutePath,
+                    "-t", seconds(endMs - startMs), "-c", "copy",
+                    "-avoid_negative_ts", "make_zero", output.absolutePath,
+                ),
+            )
+            if (!output.exists() || output.length() == 0L) error("ffmpeg made an empty file")
+            val saved = MediaSaver.save(context, output, if (isVideo) MediaKind.Video else MediaKind.Audio)
+            TrimResult(saved.location, saved.uri)
         } finally {
-            withContext(Dispatchers.IO) { dir.deleteRecursively() }
+            dir.deleteRecursively()
         }
     }
 
-    /** Transformer has to be driven from the main thread. */
-    private suspend fun exportClip(source: String, output: File, startMs: Long, endMs: Long) =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine<Unit> { cont ->
-                val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(startMs)
-                    .setEndPositionMs(endMs)
-                    .build()
-                val item = MediaItem.Builder()
-                    .setUri(source)
-                    .setClippingConfiguration(clipping)
-                    .build()
-                val transformer = Transformer.Builder(context)
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (cont.isActive) cont.resume(Unit)
-                        }
+    private fun seconds(ms: Long): String = String.format(java.util.Locale.US, "%.3f", ms / 1000.0)
 
-                        override fun onError(
-                            composition: Composition,
-                            exportResult: ExportResult,
-                            exportException: ExportException,
-                        ) {
-                            if (cont.isActive) cont.resumeWithException(exportException)
-                        }
-                    })
-                    .build()
-                cont.invokeOnCancellation { transformer.cancel() }
-                transformer.start(EditedMediaItem.Builder(item).build(), output.absolutePath)
-            }
+    private fun extensionOf(uri: android.net.Uri): String? = try {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotEmpty() } else null
         }
+    } catch (_: Exception) {
+        null
+    }
 
     private fun decode(path: String): ImageBitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

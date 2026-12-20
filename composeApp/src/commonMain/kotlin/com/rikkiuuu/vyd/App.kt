@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import com.rikkiuuu.vyd.ui.DownloadIcon
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -40,7 +41,7 @@ import com.rikkiuuu.vyd.ui.SettingsScreen
 import com.rikkiuuu.vyd.ui.theme.VydTheme
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Downloads("Downloads", Icons.Default.KeyboardArrowDown),
+    Downloads("Downloads", DownloadIcon),
     Settings("Settings", Icons.Default.Settings),
 }
 

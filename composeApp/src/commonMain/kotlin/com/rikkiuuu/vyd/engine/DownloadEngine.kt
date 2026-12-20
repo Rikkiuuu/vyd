@@ -2,6 +2,7 @@ package com.rikkiuuu.vyd.engine
 
 import com.rikkiuuu.vyd.model.DownloadRequest
 import com.rikkiuuu.vyd.model.EngineStatus
+import com.rikkiuuu.vyd.model.MediaInfo
 import kotlinx.coroutines.flow.StateFlow
 
 sealed interface EngineResult {
@@ -38,5 +39,15 @@ interface DownloadEngine {
         onProgress: (progress: Float, etaSeconds: Long?) -> Unit,
     ): EngineResult
 
+    /** Title, length, best quality and thumbnail of a link, without downloading it. Throws on failure. */
+    suspend fun info(url: String): MediaInfo
+
+    /** Stops a download but keeps the partial file so it can continue later. */
+    fun pause(id: String)
+
+    /** Stops a download and throws away anything it saved. */
     fun cancel(id: String)
+
+    /** True while the saved file is still there (the person may have deleted it). */
+    fun exists(source: String): Boolean
 }

@@ -12,12 +12,18 @@ import com.rikkiuuu.vyd.model.DownloadRequest
 import com.rikkiuuu.vyd.model.DownloadStatus
 import com.rikkiuuu.vyd.model.EngineStatus
 import com.rikkiuuu.vyd.model.MediaKind
+import com.rikkiuuu.vyd.model.PreviewState
 import com.rikkiuuu.vyd.model.ThemeMode
 import com.rikkiuuu.vyd.model.VideoQuality
+import com.rikkiuuu.vyd.platform.AlwaysOnline
 import com.rikkiuuu.vyd.platform.BackgroundWork
+import com.rikkiuuu.vyd.platform.NetworkMonitor
 import com.rikkiuuu.vyd.platform.NoBackgroundWork
 import com.rikkiuuu.vyd.platform.TrimResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +41,11 @@ data class VydState(
     val items: List<DownloadItem> = emptyList(),
     val engine: EngineStatus = EngineStatus.Preparing,
     val themeMode: ThemeMode = ThemeMode.System,
+    /** How many downloads run at the same time. The rest wait in line. */
+    val parallel: Int = 2,
+    /** Show title, length and quality of a link before downloading it. */
+    val previewFirst: Boolean = true,
+    val preview: PreviewState? = null,
 )
 
 /**
@@ -47,25 +58,50 @@ class VydController(
     private val scope: CoroutineScope,
     val appVersion: String,
     private val background: BackgroundWork = NoBackgroundWork,
+    private val network: NetworkMonitor = AlwaysOnline,
 ) {
-    private val _state = MutableStateFlow(loadInitial())
+    private val history = HistoryCodec.decode(prefs.getString(KEY_HISTORY).orEmpty())
+    private val _state = MutableStateFlow(loadInitial(history))
     val state: StateFlow<VydState> = _state.asStateFlow()
 
     val saveHint: String get() = engine.saveHint
 
-    private var counter = 0
+    private var counter = history.maxOfOrNull { it.id.removePrefix("d").toIntOrNull() ?: 0 } ?: 0
+    private var previewJob: Job? = null
 
     fun start() {
         scope.launch { engine.status.collect { s -> _state.update { it.copy(engine = s) } } }
         scope.launch { engine.prepare() }
+
         // Tell the platform how much is running so it can keep the app alive in the background.
         scope.launch {
             _state.map { s ->
-                val running = s.items.filter { it.status is DownloadStatus.Running || it.status is DownloadStatus.Updating }
-                val known = running.mapNotNull { (it.status as? DownloadStatus.Running)?.progress }
-                val percent = if (known.size == running.size && known.isNotEmpty()) (known.average() * 100).toInt() else null
-                running.size to percent
+                val active = s.items.filter { it.status.isActive() }
+                val known = active.mapNotNull { (it.status as? DownloadStatus.Running)?.progress }
+                val percent = if (active.isNotEmpty() && known.size == active.size) (known.average() * 100).toInt() else null
+                active.size to percent
             }.distinctUntilChanged().collect { (n, p) -> background.update(n, p) }
+        }
+
+        // Keep the finished downloads between launches.
+        scope.launch {
+            _state.map { s -> s.items.filter { it.status is DownloadStatus.Finished } }
+                .distinctUntilChanged()
+                .collect { prefs.putString(KEY_HISTORY, HistoryCodec.encode(it.take(MAX_HISTORY))) }
+        }
+
+        // Drop entries whose file the person has deleted since.
+        scope.launch {
+            val gone = _state.value.items
+                .filter { item -> (item.status as? DownloadStatus.Finished)?.let { !engine.exists(it.source) } == true }
+                .map { it.id }
+                .toSet()
+            if (gone.isNotEmpty()) _state.update { s -> s.copy(items = s.items.filterNot { it.id in gone }) }
+        }
+
+        // When the connection comes back, downloads that were waiting for it go again.
+        scope.launch {
+            network.online.collect { online -> if (online) requeueWaiting() }
         }
     }
 
@@ -93,7 +129,19 @@ class VydController(
         _state.update { it.copy(themeMode = mode) }
     }
 
-    // ---- downloads ----
+    fun setParallel(count: Int) {
+        val n = count.coerceIn(1, MAX_PARALLEL)
+        prefs.putString(KEY_PARALLEL, n.toString())
+        _state.update { it.copy(parallel = n) }
+        pump()
+    }
+
+    fun setPreviewFirst(enabled: Boolean) {
+        prefs.putString(KEY_PREVIEW, enabled.toString())
+        _state.update { it.copy(previewFirst = enabled) }
+    }
+
+    // ---- starting a download ----
 
     fun startDownload() {
         val url = extractUrl(_state.value.input)
@@ -104,28 +152,91 @@ class VydController(
             return
         }
         _state.update { it.copy(input = "", inputError = null) }
-        enqueue(url)
+        begin(url)
     }
 
-    /** Called when another app shares a link to Vyd. Starts right away. */
+    /** Called when another app shares a link to Vyd. */
     fun onSharedText(text: String) {
         val url = extractUrl(text)
         if (url == null) {
             _state.update { it.copy(input = text.trim(), inputError = "Vyd couldn't find a link in what was shared.") }
             return
         }
-        enqueue(url)
+        begin(url)
     }
+
+    private fun begin(url: String) {
+        if (_state.value.previewFirst) loadPreview(url) else enqueue(url, null)
+    }
+
+    // ---- preview before downloading ----
+
+    private fun loadPreview(url: String) {
+        previewJob?.cancel()
+        _state.update { it.copy(preview = PreviewState.Loading(url)) }
+        previewJob = scope.launch {
+            try {
+                val info = engine.info(url)
+                _state.update { s -> if (s.preview?.url == url) s.copy(preview = PreviewState.Ready(url, info)) else s }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val raw = e.message ?: e.toString()
+                val error = ErrorMessages.friendly(ErrorMessages.classify(raw)).copy(details = raw.trim().takeLast(500))
+                _state.update { s -> if (s.preview?.url == url) s.copy(preview = PreviewState.Failed(url, error)) else s }
+            }
+        }
+    }
+
+    /** "Download" on the preview card. */
+    fun confirmPreview() {
+        val ready = _state.value.preview as? PreviewState.Ready ?: return
+        _state.update { it.copy(preview = null) }
+        enqueue(ready.url, ready.info.title)
+    }
+
+    /** "Download anyway" when the preview failed: the download has its own update-and-retry. */
+    fun downloadWithoutPreview() {
+        val url = _state.value.preview?.url ?: return
+        _state.update { it.copy(preview = null) }
+        enqueue(url, null)
+    }
+
+    fun dismissPreview() {
+        previewJob?.cancel()
+        _state.update { it.copy(preview = null) }
+    }
+
+    // ---- controlling downloads ----
 
     fun cancel(id: String) {
         mutate(id) { it.copy(status = DownloadStatus.Cancelled) }
         engine.cancel(id)
+        pump()
+    }
+
+    fun pause(id: String) {
+        val item = item(id) ?: return
+        val progress = (item.status as? DownloadStatus.Running)?.progress
+        when (item.status) {
+            is DownloadStatus.Running, DownloadStatus.Queued, DownloadStatus.Waiting -> {
+                mutate(id) { it.copy(status = DownloadStatus.Paused(progress)) }
+                engine.pause(id)
+                pump()
+            }
+            else -> {}
+        }
+    }
+
+    fun resume(id: String) {
+        if (item(id)?.status !is DownloadStatus.Paused) return
+        mutate(id) { it.copy(status = DownloadStatus.Queued) }
+        pump()
     }
 
     fun retry(id: String) {
-        val item = _state.value.items.firstOrNull { it.id == id } ?: return
-        mutate(id) { it.copy(status = DownloadStatus.Running(null, null)) }
-        scope.launch { run(id, item.request, mayUpdateAndRetry = true) }
+        mutate(id) { it.copy(status = DownloadStatus.Queued, attempts = 0) }
+        pump()
     }
 
     fun remove(id: String) = _state.update { s -> s.copy(items = s.items.filterNot { it.id == id }) }
@@ -148,48 +259,121 @@ class VydController(
         scope.launch { engine.update() }
     }
 
-    // ---- internals ----
+    // ---- the queue ----
 
-    private fun enqueue(url: String) {
+    private fun enqueue(url: String, title: String?) {
         val s = _state.value
         val request = DownloadRequest(url, s.kind, s.audioFormat, s.quality)
         val id = "d${++counter}"
-        val item = DownloadItem(id, request, hostOf(url), DownloadStatus.Running(null, null))
+        val item = DownloadItem(id, request, title ?: hostOf(url), DownloadStatus.Queued)
         _state.update { it.copy(items = listOf(item) + it.items) }
-        scope.launch { run(id, request, mayUpdateAndRetry = true) }
+        pump()
     }
 
-    private suspend fun run(id: String, request: DownloadRequest, mayUpdateAndRetry: Boolean) {
-        val result = engine.download(id, request) { progress, eta ->
-            mutate(id) { it.copy(status = DownloadStatus.Running(progress, eta)) }
+    /** Starts waiting downloads, oldest first, while there are free slots. */
+    private fun pump() {
+        val started = mutableListOf<DownloadItem>()
+        _state.update { s ->
+            started.clear()
+            val running = s.items.count { it.status is DownloadStatus.Running || it.status is DownloadStatus.Updating }
+            var slots = (s.parallel - running).coerceAtLeast(0)
+            val items = s.items.reversed().map { item ->
+                if (slots > 0 && item.status is DownloadStatus.Queued) {
+                    slots--
+                    item.copy(status = DownloadStatus.Running(null, null), run = item.run + 1).also { started.add(it) }
+                } else item
+            }.reversed()
+            s.copy(items = items)
         }
-        if (isCancelled(id)) return
-        when (result) {
-            is EngineResult.Success -> {
-                // The saved file name is the video title.
-                val title = result.location.substringAfterLast('/').substringBeforeLast('.')
-                mutate(id) { it.copy(title = title.ifBlank { it.title }, status = DownloadStatus.Finished(result.location, result.source, result.thumbnail)) }
-            }
-            is EngineResult.Failure -> {
-                val kind = ErrorMessages.classify(result.rawMessage)
-                if (kind == FailureKind.OutdatedEngine && mayUpdateAndRetry) {
-                    // The most common breakage: the site changed. Update yt-dlp, then retry once.
-                    mutate(id) { it.copy(status = DownloadStatus.Updating) }
-                    engine.update()
-                    if (isCancelled(id)) return
-                    mutate(id) { it.copy(status = DownloadStatus.Running(null, null)) }
-                    run(id, request, mayUpdateAndRetry = false)
-                } else {
-                    val error = ErrorMessages.friendly(kind, afterUpdate = !mayUpdateAndRetry)
-                        .copy(details = result.rawMessage.trim().takeLast(500))
-                    mutate(id) { it.copy(status = DownloadStatus.Failed(error)) }
+        started.forEach { item ->
+            scope.launch {
+                try {
+                    run(item.id, item.run, item.request, mayUpdateAndRetry = true)
+                } finally {
+                    pump()
                 }
             }
         }
     }
 
-    private fun isCancelled(id: String): Boolean =
-        _state.value.items.firstOrNull { it.id == id }?.status is DownloadStatus.Cancelled
+    private fun requeueWaiting() {
+        _state.update { s ->
+            s.copy(items = s.items.map { if (it.status is DownloadStatus.Waiting) it.copy(status = DownloadStatus.Queued) else it })
+        }
+        pump()
+    }
+
+    private suspend fun run(id: String, token: Int, request: DownloadRequest, mayUpdateAndRetry: Boolean) {
+        val result = engine.download(id, request) { progress, eta ->
+            mutateRun(id, token) { it.copy(status = DownloadStatus.Running(progress, eta)) }
+        }
+        // Paused, cancelled or restarted meanwhile: this run's result no longer counts.
+        if (!isCurrent(id, token)) return
+        when (result) {
+            is EngineResult.Success -> {
+                // The saved file name is the video title.
+                val title = result.location.substringAfterLast('/').substringBeforeLast('.')
+                mutateRun(id, token) {
+                    it.copy(
+                        title = title.ifBlank { it.title },
+                        status = DownloadStatus.Finished(result.location, result.source, result.thumbnail),
+                    )
+                }
+            }
+            is EngineResult.Failure -> {
+                val kind = ErrorMessages.classify(result.rawMessage)
+                val attempts = item(id)?.attempts ?: 0
+                val offline = !network.online.value
+                if (kind == FailureKind.NoInternet && (offline || attempts < MAX_NETWORK_RETRIES)) {
+                    // Wait for the connection instead of giving up.
+                    mutateRun(id, token) {
+                        it.copy(status = DownloadStatus.Waiting, attempts = if (offline) it.attempts else it.attempts + 1)
+                    }
+                    if (!offline) {
+                        scope.launch {
+                            delay(RETRY_DELAY_MS * (attempts + 1))
+                            if (network.online.value && item(id)?.status is DownloadStatus.Waiting) requeueOne(id)
+                        }
+                    }
+                } else if (kind == FailureKind.OutdatedEngine && mayUpdateAndRetry) {
+                    // The most common breakage: the site changed. Update yt-dlp, then retry once.
+                    mutateRun(id, token) { it.copy(status = DownloadStatus.Updating) }
+                    engine.update()
+                    if (!isCurrent(id, token)) return
+                    mutateRun(id, token) { it.copy(status = DownloadStatus.Running(null, null)) }
+                    run(id, token, request, mayUpdateAndRetry = false)
+                } else {
+                    val error = ErrorMessages.friendly(kind, afterUpdate = !mayUpdateAndRetry)
+                        .copy(details = result.rawMessage.trim().takeLast(500))
+                    mutateRun(id, token) { it.copy(status = DownloadStatus.Failed(error)) }
+                }
+            }
+        }
+    }
+
+    private fun requeueOne(id: String) {
+        mutate(id) { if (it.status is DownloadStatus.Waiting) it.copy(status = DownloadStatus.Queued) else it }
+        pump()
+    }
+
+    // ---- internals ----
+
+    private fun item(id: String): DownloadItem? = _state.value.items.firstOrNull { it.id == id }
+
+    /** True while this exact run is still the one the item is waiting on. */
+    private fun isCurrent(id: String, token: Int): Boolean {
+        val item = item(id) ?: return false
+        return item.run == token && (item.status is DownloadStatus.Running || item.status is DownloadStatus.Updating)
+    }
+
+    private fun mutateRun(id: String, token: Int, change: (DownloadItem) -> DownloadItem) {
+        _state.update { s ->
+            s.copy(items = s.items.map { item ->
+                val live = item.status is DownloadStatus.Running || item.status is DownloadStatus.Updating
+                if (item.id == id && item.run == token && live) change(item) else item
+            })
+        }
+    }
 
     /** Change one item. Does nothing if it was removed or cancelled in the meantime. */
     private fun mutate(id: String, change: (DownloadItem) -> DownloadItem) {
@@ -200,11 +384,18 @@ class VydController(
         }
     }
 
-    private fun loadInitial(): VydState = VydState(
+    private fun DownloadStatus.isActive() =
+        this is DownloadStatus.Running || this is DownloadStatus.Updating ||
+            this is DownloadStatus.Queued || this is DownloadStatus.Waiting
+
+    private fun loadInitial(saved: List<DownloadItem>): VydState = VydState(
         kind = pick(KEY_KIND, MediaKind.entries, MediaKind.Video),
         audioFormat = pick(KEY_AUDIO, AudioFormat.entries, AudioFormat.Mp3),
         quality = pick(KEY_QUALITY, VideoQuality.entries, VideoQuality.Best),
         themeMode = pick(KEY_THEME, ThemeMode.entries, ThemeMode.System),
+        parallel = prefs.getString(KEY_PARALLEL)?.toIntOrNull()?.coerceIn(1, MAX_PARALLEL) ?: 2,
+        previewFirst = prefs.getString(KEY_PREVIEW) != "false",
+        items = saved,
     )
 
     private fun <T : Enum<T>> pick(key: String, all: List<T>, default: T): T {
@@ -217,5 +408,12 @@ class VydController(
         const val KEY_AUDIO = "audio_format"
         const val KEY_QUALITY = "quality"
         const val KEY_THEME = "theme"
+        const val KEY_PARALLEL = "parallel"
+        const val KEY_PREVIEW = "preview_first"
+        const val KEY_HISTORY = "history"
+        const val MAX_HISTORY = 200
+        const val MAX_PARALLEL = 3
+        const val MAX_NETWORK_RETRIES = 3
+        const val RETRY_DELAY_MS = 20_000L
     }
 }
